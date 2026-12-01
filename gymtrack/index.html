@@ -334,7 +334,7 @@ const SUBGROUPS = {
   "Hombros":["Anterior","Lateral","Posterior"],
   "Piernas":["Cuádriceps","Femoral","Glúteos","Aductores","Abductores"],
   "Pantorrillas":["Gemelo","Sóleo"],
-  "Bíceps":["Cabeza larga","Cabeza corta"],
+  "Bíceps":["Cabeza larga","Cabeza corta","Braquial"],
   "Tríceps":["Cabeza larga","Cabeza lateral","Cabeza medial"],
   "Antebrazo":["Flexores","Extensores"],
   "Core":["Recto abdominal","Oblicuos","Transverso"]
@@ -466,6 +466,17 @@ function decomposePlates(totalKg, barKg){
   return {perSide:out, remainderPerSide:rem, belowBar:false, barKg};
 }
 function incrementFor(equipment){ const e = EQUIPMENT.find(x => x.id===equipment); return e ? e.inc : 2.5; }
+
+/* ---------------- Peso por lado ----------------
+   Con ex.perSide el peso se escribe y se muestra «por lado» (20 kg × 2), pero las series se
+   guardan siempre con el peso total: total = 2 × lado + barra (solo con material «barra»).
+   Así el 1RM, el tonelaje y el historial siguen siendo comparables aunque se active o
+   desactive la opción más tarde. */
+function sideBaseKg(ex){ return ex && ex.equipment==="barra" ? (ex.barKg==null ? 20 : (Number(ex.barKg) || 0)) : 0; }
+function totalFromSide(side, ex){ return round2(Number(side)*2 + sideBaseKg(ex)); }
+function sideFromTotal(total, ex){ return round2(Math.max(0, (Number(total) - sideBaseKg(ex)) / 2)); }
+/* Con peso por lado se sube el incremento habitual en cada lado (p. ej. +2,5 kg por lado). */
+function loadIncrement(ex){ const inc = incrementFor(ex && ex.equipment); return ex && ex.perSide ? inc*2 : inc; }
 
 /* Logs ordenados cronológicamente: fecha y luego timestamp. */
 function sortLogs(logs){ return logs.slice().sort((a,b) => a.date===b.date ? (a.timestamp||0)-(b.timestamp||0) : (a.date<b.date?-1:1)); }
@@ -726,11 +737,95 @@ const SEED_SECONDARY = {
   "Crunch lateral en polea":["abs"], "Elevación de piernas colgado con giro":["forearm","abs"], "Plancha abdominal":["delt_f"], "Plancha con elevación de pierna":["delt_f","glutes"]
 };
 const SEED_SECONDARY_BY_SLUG = new Map(Object.entries(SEED_SECONDARY).map(([n, r]) => [slug(n), r]));
-function seedExercises(){
-  return SEED_EXERCISES.map(([name,mg,sub,ref,eq]) => ({id:"seed-"+slug(name), name, muscleGroup:mg, subGroup:sub, equipment:eq, barKg:eq==="barra"?20:null,
-    secondary:(SEED_SECONDARY[name]||[]).slice(), notes:"", currentWeight:"", refLift:ref}));
+/* Ejercicios del gimnasio del usuario (lista «Pesos Gimnasio», esquema 8).
+   [nombre, grupo, subgrupo, material, peso, porLado, secundarios, notas]
+   peso: el de la lista; si porLado, es el peso de cada lado (20 → «20 kg × 2»). null = sin peso. */
+const GYM_EXERCISES = [
+  ["Press Banca Inclinado con Mancuerna","Pecho","Superior","mancuerna",20,true,["delt_f","triceps"]],
+  ["Press Banca Inclinado en Multipower","Pecho","Superior","maquina",20,true,["delt_f","triceps"]],
+  ["Press «Heavy Strength»","Pecho","Superior","maquina",32.5,false,["delt_f","triceps"]],
+  ["Aperturas Inclinado con Mancuerna","Pecho","Superior","mancuerna",17.5,true,["delt_f"]],
+  ["Aperturas Inclinado Máquina Discos","Pecho","Superior","maquina",5,true,["delt_f"]],
+  ["Cruces Hacia Arriba en Polea","Pecho","Superior","polea",14,true,["delt_f"]],
+  ["Press Banca Plano con Mancuerna","Pecho","Medio","mancuerna",20,true,["triceps","delt_f"]],
+  ["Press Banca Plano en Multipower","Pecho","Medio","maquina",20,true,["triceps","delt_f"]],
+  ["Press Banca Plano en Máquina Polea","Pecho","Medio","maquina",55,false,["triceps","delt_f"]],
+  ["Aperturas Plano con Mancuernas","Pecho","Medio","mancuerna",17.5,true,["delt_f"]],
+  ["Aperturas Plano en Máquina (Pek Deck)","Pecho","Medio","maquina",50,false,["delt_f"]],
+  ["Cruces Medios en Polea","Pecho","Medio","polea",18,true,["delt_f"]],
+  ["Press Banca Inclinado Inf. en Barra","Pecho","Inferior","barra",10,true,["triceps","delt_f"]],
+  ["Wide Chest Press","Pecho","Inferior","maquina",37.5,true,["triceps","delt_f"]],
+  ["Cruces en Polea Alta hacia Abajo","Pecho","Inferior","polea",null,false,["delt_f"]],
+  ["Cruces en Rotativa Máquina Polea (-1)","Pecho","Inferior","maquina",null,false,["delt_f"],"Peso: máximo − 6 placas."],
+  ["Press Militar con Mancuernas","Hombros","Anterior","mancuerna",20,true,["triceps","trap"]],
+  ["Press Militar en Máquina de Discos Recta","Hombros","Anterior","maquina",20,true,["triceps"]],
+  ["Press Militar en Máquina de Discos Inclinada","Hombros","Anterior","maquina",22.5,true,["triceps"]],
+  ["Press Militar en Máquina de Poleas","Hombros","Anterior","maquina",45,false,["triceps"]],
+  ["Elevaciones Frontales","Hombros","Anterior","otro",20,false,["pecho"]],
+  ["Elevaciones Laterales con Mancuerna","Hombros","Lateral","mancuerna",12.5,true,["trap"]],
+  ["Elevaciones Laterales en Polea al Muslo","Hombros","Lateral","polea",15,false,["trap"]],
+  ["Elevaciones Laterales en Rotativa Máquina Polea (5)","Hombros","Lateral","maquina",null,false,["trap"],"Peso: 6 placas."],
+  ["Pájaros en Máquina Contractora","Hombros","Posterior","maquina",25,true,["trap"]],
+  ["Remo al Mentón en Barra Z","Hombros","Posterior","otro",30,false,["trap","biceps"]],
+  ["Facepull con Trenzadas","Hombros","Posterior","polea",50,false,["trap"]],
+  ["Encogimientos con Mancuerna","Trapecio","Superior","mancuerna",35,true,["forearm"]],
+  ["Press Francés con Barra Z","Tríceps","Cabeza larga","otro",20,false,[]],
+  ["Press Francés con Mancuerna","Tríceps","Cabeza larga","mancuerna",10,true,[]],
+  ["Extensiones Cabeza Trenzadas","Tríceps","Cabeza larga","polea",15,false,[]],
+  ["Extensiones en Polea con Barra Z","Tríceps","Cabeza lateral","polea",50,false,[]],
+  ["Extensiones Inversas en Polea Z","Tríceps","Cabeza medial","polea",40,false,["forearm"]],
+  ["Jalón al Pecho","Espalda","Dorsal ancho","polea",60,false,["biceps","delt_b"]],
+  ["Hammer Jalón al Pecho Discos","Espalda","Dorsal ancho","maquina",27.5,true,["biceps","delt_b"]],
+  ["Jalón Tras Nuca","Espalda","Dorsal ancho","polea",40,false,["trap","biceps","delt_b"]],
+  ["Hammer High Row (Asiento Rojo)","Espalda","Romboides","maquina",35,true,["lats","trap","biceps","delt_b"]],
+  ["Hammer de «Agarre Prono»","Espalda","Dorsal ancho","maquina",30,true,["trap","biceps"]],
+  ["Dominadas","Espalda","Dorsal ancho","corporal",null,false,["biceps","forearm","delt_b"],"En tu lista: «Reps: 2»."],
+  ["Remo en T (apoyo de pecho)","Espalda","Romboides","maquina",45,false,["lats","trap","biceps","delt_b"],"En tu lista: 45 / 35 kg."],
+  ["Máquina de Remo en Punta (sin apoyo de pecho)","Espalda","Romboides","maquina",25,true,["lats","lower_back","biceps"]],
+  ["Máquina de Remo con apoyo de pecho","Espalda","Romboides","maquina",20,true,["lats","biceps","delt_b"],"Parecido al remo en T, pero guiado y con agarre distinto."],
+  ["Remo Gironda (agarre cerrado supino)","Espalda","Dorsal ancho","polea",60,false,["trap","biceps"]],
+  ["Remo Gironda (agarre cerrado neutro)","Espalda","Dorsal ancho","polea",50,false,["trap","biceps"]],
+  ["Remo Gironda (barra altura de los hombros)","Espalda","Romboides","polea",40,false,["lats","delt_b","biceps"]],
+  ["Máquina de Remo Bajo (Low Row)","Espalda","Dorsal ancho","maquina",57.5,true,["trap","biceps"]],
+  ["Pullover en Polea","Espalda","Dorsal ancho","polea",30,false,["triceps"]],
+  ["Pullover con Mancuerna","Espalda","Dorsal ancho","mancuerna",22.5,false,["pecho","triceps"]],
+  ["Predicador en Máquina","Bíceps","Cabeza corta","maquina",7.5,false,["forearm"]],
+  ["Curl Bayesian con Polea a la Altura de la Cintura","Bíceps","Cabeza larga","polea",10,false,["forearm"]],
+  ["Curl Martillo con Mancuerna","Bíceps","Braquial","mancuerna",12.5,true,["forearm"]],
+  ["Curl Martillo en Polea Baja","Bíceps","Braquial","polea",25,false,["forearm"]],
+  ["Prensa Inclinada (Amarilla)","Piernas","Cuádriceps","maquina",100,true,["glutes","hams"]],
+  ["Prensa Pendular","Piernas","Cuádriceps","maquina",10,true,["glutes"]],
+  ["Prensa Vertical (Roja)","Piernas","Cuádriceps","maquina",50,true,["glutes","hams"]],
+  ["Haka (Del Fondo)","Piernas","Cuádriceps","maquina",25,true,["glutes"]],
+  ["Sentadilla en Haka","Piernas","Cuádriceps","maquina",20,true,["glutes"]],
+  ["Sentadilla Inclinada «Guiada»","Piernas","Cuádriceps","maquina",80,true,["glutes"]],
+  ["Hip-Trust","Piernas","Glúteos","maquina",80,false,["hams"]],
+  ["Extensión de Cuadriceps","Piernas","Cuádriceps","maquina",60,false,[]],
+  ["Máquina Femoral Sentado","Piernas","Femoral","maquina",45,false,["calves"]],
+  ["Máquina Femoral Tumbado","Piernas","Femoral","maquina",35,false,["calves"]],
+  ["Máquina Femoral De Pie Unilateral","Piernas","Femoral","maquina",15,false,["calves"]],
+  ["Peso Muerto","Piernas","Femoral","barra",50,true,["lower_back","glutes","trap","forearm"]],
+  ["Máquina Abductor Polea","Piernas","Abductores","maquina",null,false,[],"En tu lista: 145 lb (≈ 66 kg)."],
+  ["Máquina Gemelo Polea","Pantorrillas","Gemelo","maquina",100,false,[]],
+  ["Máquina Gemelo Polea Unilateral","Pantorrillas","Gemelo","maquina",50,false,[]],
+  ["Máquina Gemelo Sentado","Pantorrillas","Sóleo","maquina",80,false,[]]
+];
+function gymSeedExercises(){
+  return GYM_EXERCISES.map(([name,mg,sub,eq,w,ps,sec,notes]) => {
+    const ex = {id:"seed-"+slug(name), name, muscleGroup:mg, subGroup:sub, equipment:eq, barKg:eq==="barra"?20:null, perSide:ps,
+      secondary:sec.slice(), notes:notes||"", currentWeight:"", refLift:null};
+    if(w!=null) ex.currentWeight = ps ? totalFromSide(w, ex) : w;
+    return ex;
+  });
 }
-const SEED_EQUIPMENT = new Map(SEED_EXERCISES.map(r => [slug(r[0]), r[4]]));
+const GYM_SLUGS = new Set(GYM_EXERCISES.map(r => slug(r[0])));
+/* Semillas de una instalación nueva: las genéricas y las del gimnasio. Si coinciden de nombre,
+   gana la del gimnasio (mismo id, porque el id sale del nombre). */
+function seedExercises(){
+  return SEED_EXERCISES.filter(r => !GYM_SLUGS.has(slug(r[0]))).map(([name,mg,sub,ref,eq]) => ({id:"seed-"+slug(name), name, muscleGroup:mg, subGroup:sub, equipment:eq, barKg:eq==="barra"?20:null,
+    perSide:false, secondary:(SEED_SECONDARY[name]||[]).slice(), notes:"", currentWeight:"", refLift:ref})).concat(gymSeedExercises());
+}
+const SEED_EQUIPMENT = new Map(SEED_EXERCISES.map(r => [slug(r[0]), r[4]]).concat(GYM_EXERCISES.map(r => [slug(r[0]), r[3]])));
 function guessEquipment(name){
   const s = slug(name);
   if(SEED_EQUIPMENT.has(s)) return SEED_EQUIPMENT.get(s);
@@ -743,7 +838,7 @@ function guessEquipment(name){
 }
 
 /* ---------------- Estado y migraciones ---------------- */
-const SCHEMA_VERSION = 7;
+const SCHEMA_VERSION = 8;
 /* La clave se mantiene desde el esquema 5: v5→v6 solo añade campos. La versión real va en state.schemaVersion. */
 const STORAGE_KEY = "gymtrack_state_v5";
 const LEGACY_KEYS = {v4:"gymtrack_state_v4", v3:"gymtrack_state_v3", v2:"gymtrack_state_v2"};
@@ -811,10 +906,16 @@ function normalize(raw){
     const equipment = EQUIPMENT.some(x => x.id===e.equipment) ? e.equipment : guessEquipment(e.name);
     const secondary = Array.isArray(e.secondary) ? e.secondary.filter(r => REGIONS[r]) : (SEED_SECONDARY_BY_SLUG.get(slug(e.name)) || []).slice();
     return Object.assign({}, e, {id:sid(e.id)||uid(), name:safeText(e.name, 120), muscleGroup:mg, subGroup:sub, equipment, secondary,
-      barKg: equipment==="barra" ? num(e.barKg, 20) : null, notes:safeText(e.notes, 2000),
+      barKg: equipment==="barra" ? num(e.barKg, 20) : null, perSide: e.perSide===true && equipment!=="corporal", notes:safeText(e.notes, 2000),
       currentWeight: (e.currentWeight===""||e.currentWeight==null) ? "" : num(e.currentWeight, ""),
       refLift: Object.values(STRENGTH_STANDARDS).some(x => x.key===e.refLift) ? e.refLift : null});
   });
+  /* Esquema ≤ 7 → 8: añade los ejercicios del gimnasio que aún no existan (por id o nombre).
+     Una sola vez: si luego borras alguno, no vuelve a aparecer. */
+  if(!(num(raw.schemaVersion, 0) >= 8)){
+    const ids = new Set(st.exercises.map(e => e.id)), names = new Set(st.exercises.map(e => slug(e.name)));
+    for(const g of gymSeedExercises()) if(!ids.has(g.id) && !names.has(slug(g.name))) st.exercises.push(g);
+  }
   st.profiles = st.profiles.filter(p => p && sid(p.id)).map(p => Object.assign({}, p, {id:sid(p.id), name:safeText(p.name, 80)||"Rutina", days:(Array.isArray(p.days)?p.days:[]).filter(d => d && typeof d==="object").map(d => Object.assign({}, d, {
     id:sid(d.id)||uid(), name:safeText(d.name, 80)||"Día", items:(Array.isArray(d.items)?d.items:[]).filter(it => it && sid(it.exerciseId)).map(it => {
       const repMin = Math.max(1, Math.round(num(it.repMin, num(it.targetReps, 8))));
@@ -908,11 +1009,11 @@ root.GTCore = {
   GOALS, SLEEP_TARGET, NOTE_MAX, REGIONS, SUB_REGIONS, PLATES, SCHEMA_VERSION, STORAGE_KEY, LEGACY_KEYS,
   slug, uid, round, round2, parseNum, clone,
   pad2, toISODate, todayISO, isISODate, parseISODate, addDaysISO, diffDaysISO, mondayISO, addMonths, timeToMin, sleepHours,
-  estimate1RM, decomposePlates, incrementFor, sortLogs, lastSession, bestE1RM, maxWeight, suggestNext,
+  estimate1RM, decomposePlates, incrementFor, sideBaseKg, totalFromSide, sideFromTotal, loadIncrement, sortLogs, lastSession, bestE1RM, maxWeight, suggestNext,
   SESSION_NOTE_MAX, ENTRY_NOTE_MAX, PLATEAU, SLEEP_BANDS, SLEEP_PERF_MIN_N, entryPerf, exerciseHistory, detectPlateau, sessionScores, median, sleepPerformance, cleanNote,
   weeklySets, trainingDaysFor, volumeTierFromSets, strengthTierFromRatio, latestBodyweight, strengthStatus,
   legacyNotesFromFoodLogs, noteForDate, primaryRegions, exerciseRegions, linearSlope, weightTrend, movingAverage, sleepStats,
-  seedExercises, guessEquipment, defaultState, isStateLike, normalize, reconcile, migrate, buildExport, parseImport, summarize
+  seedExercises, gymSeedExercises, guessEquipment, defaultState, isStateLike, normalize, reconcile, migrate, buildExport, parseImport, summarize
 };
 })(typeof window !== "undefined" ? window : globalThis);
 </script>
@@ -921,7 +1022,7 @@ root.GTCore = {
 (function(){
 "use strict";
 const G = window.GTCore;
-const APP_VERSION = "2.4.0";
+const APP_VERSION = "2.5.0";
 const DRAFT_KEY = "gymtrack_draft_v1";
 const REST_KEY = "gymtrack_rest_v1";
 
@@ -932,6 +1033,10 @@ function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g, c => ({"&":"&am
 const NF = {};
 function fmt(x, maxDec){ maxDec = maxDec==null ? 1 : maxDec; const k = maxDec; NF[k] = NF[k] || new Intl.NumberFormat("es-ES", {maximumFractionDigits:k}); return NF[k].format(x); }
 function fmtKg(x){ return fmt(x, 2) + " kg"; }
+/* Peso según la opción «por lado» del ejercicio (sirve un ejercicio o un hueco del borrador:
+   ambos llevan equipment, barKg y perSide). Las series guardan siempre el total. */
+function loadTxt(total, ex){ return ex && ex.perSide ? `${fmt(G.sideFromTotal(total, ex), 2)} kg × 2` : fmtKg(total); }
+function inW(total, ex){ return fmt(ex && ex.perSide ? G.sideFromTotal(total, ex) : Number(total), 2); }
 function fmtDate(iso, opts){ return G.parseISODate(iso).toLocaleDateString("es-ES", opts || {day:"numeric", month:"short"}).replace(/\.$/, "").replace(" de ", " "); }
 function fmtDateLong(iso){ return G.parseISODate(iso).toLocaleDateString("es-ES", {weekday:"long", day:"numeric", month:"long"}); }
 function fmtHours(h){ const m = Math.round(h*60); return Math.floor(m/60) + " h " + G.pad2(m%60); }
@@ -1226,11 +1331,11 @@ function draftHasData(d){ return !!d && d.slots.some(s => s.sets.some(x => x.don
 function fillSlotFromExercise(slot, ex, it){
   slot.exerciseId = ex ? ex.id : slot.exerciseId;
   slot.name = ex ? ex.name : "Ejercicio no encontrado"; slot.mg = ex ? ex.muscleGroup : ""; slot.sub = ex ? ex.subGroup : "";
-  slot.equipment = ex ? ex.equipment : "otro"; slot.barKg = ex ? ex.barKg : null; slot.missing = !ex;
-  const sug = ex ? G.suggestNext(G.lastSession(state.logs, ex.id), slot.repMin, slot.repMax, G.incrementFor(ex.equipment)) : null;
+  slot.equipment = ex ? ex.equipment : "otro"; slot.barKg = ex ? ex.barKg : null; slot.perSide = !!(ex && ex.perSide); slot.missing = !ex;
+  const sug = ex ? G.suggestNext(G.lastSession(state.logs, ex.id), slot.repMin, slot.repMax, G.loadIncrement(ex)) : null;
   let w = "";
   if(sug) w = sug.weight; else if(ex && ex.currentWeight!=="" && ex.currentWeight!=null) w = ex.currentWeight; else if(it && it.targetWeight!=="" && it.targetWeight!=null) w = it.targetWeight;
-  slot.defaultW = (w==="" || (ex && ex.equipment==="corporal" && Number(w)===0)) ? "" : fmt(Number(w), 2);
+  slot.defaultW = (w==="" || (ex && ex.equipment==="corporal" && Number(w)===0)) ? "" : inW(Number(w), slot);
 }
 function buildDraft(profile, day){
   return {profileId:profile.id, dayId:day.id, startedAt:Date.now(), slots:day.items.map((it, idx) => {
@@ -1264,42 +1369,52 @@ function platesHtml(total, barKg){
   const txt = ps.length ? `Por lado: ${ps.map(p => fmt(p,2)).join(" + ")} kg` : "Solo la barra";
   return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true">${svg}</svg><div class="txt">${txt}${r.remainderPerSide>0?` · <span style="color:var(--warn)">faltan ${fmt(r.remainderPerSide,2)} kg/lado</span>`:""}<br>Barra ${fmt(r.barKg,2)} kg</div>`;
 }
+/* Discos de la barra: con peso por lado el campo es el peso de un lado; se pasa a total. */
+function slotPlates(s, val){
+  const n = G.parseNum(val);
+  return platesHtml(s.perSide && !isNaN(n) ? G.totalFromSide(n, s) : val, s.barKg);
+}
 function suggestionHtml(s, sug){
   if(!sug) return "";
   const bw = s.equipment==="corporal" && sug.weight===0;
-  if(sug.kind==="up") return `<div class="hint">${ic("trend")}Sube a ${fmtKg(sug.weight)} · ${s.repMin}${s.repMax>s.repMin?"–"+s.repMax:""} reps</div>`;
-  if(sug.kind==="reps") return `<div class="hint">${ic("trend")}${bw?"":`Mantén ${fmtKg(sug.weight)} · `}busca ${sug.reps} reps</div>`;
-  return `<div class="hint hold">${ic("info")}Mantén ${fmtKg(sug.weight)} hasta llegar a ${s.repMin} reps</div>`;
+  if(sug.kind==="up") return `<div class="hint">${ic("trend")}Sube a ${loadTxt(sug.weight, s)} · ${s.repMin}${s.repMax>s.repMin?"–"+s.repMax:""} reps</div>`;
+  if(sug.kind==="reps") return `<div class="hint">${ic("trend")}${bw?"":`Mantén ${loadTxt(sug.weight, s)} · `}busca ${sug.reps} reps</div>`;
+  return `<div class="hint hold">${ic("info")}Mantén ${loadTxt(sug.weight, s)} hasta llegar a ${s.repMin} reps</div>`;
 }
-function setTxt(x, bw){ return bw && !(x.weight > 0) ? `${x.reps}` : `${fmt(x.weight,2)}×${x.reps}`; }
-/* «Última: 80 kg × 8, 8, 7» si todas las series tienen el mismo peso; si no, peso×reps por serie. */
-function lastLine(sets, equipment){
-  const bw = equipment==="corporal"; const ws = sets.map(x => x.weight); const same = ws.every(w => w===ws[0]);
-  if(same) return (bw && !(ws[0] > 0) ? "" : fmtKg(ws[0]) + " × ") + sets.map(x => x.reps).join(", ");
-  return sets.map(x => setTxt(x, bw)).join(" · ");
+/* «60×8»; con peso por lado, «(20×2)×8». */
+function setTxt(x, bw, ex){
+  if(bw && !(x.weight > 0)) return `${x.reps}`;
+  return ex && ex.perSide ? `(${inW(x.weight, ex)}×2)×${x.reps}` : `${fmt(x.weight,2)}×${x.reps}`;
+}
+/* «Última: 80 kg × 8, 8, 7» (o «(20 kg × 2) × 8, 8, 7») si todas las series tienen el mismo peso;
+   si no, peso×reps por serie. ex: ejercicio o hueco del borrador. */
+function lastLine(sets, ex){
+  const bw = ex.equipment==="corporal"; const ws = sets.map(x => x.weight); const same = ws.every(w => w===ws[0]);
+  if(same) return (bw && !(ws[0] > 0) ? "" : (ex.perSide ? `(${loadTxt(ws[0], ex)})` : fmtKg(ws[0])) + " × ") + sets.map(x => x.reps).join(", ");
+  return sets.map(x => setTxt(x, bw, ex)).join(" · ");
 }
 function stallHtml(s, p){
   if(!p) return "";
-  const inc = G.incrementFor(s.equipment);
+  const inc = G.loadIncrement(s);
   const deload = p.kind==="e1rm" && p.topWeight > 0 ? (inc > 0 ? G.round(p.topWeight*0.9, inc) : G.round2(p.topWeight*0.9)) : null;
   const alt = s.repMax <= 8 ? "10–12" : "6–8";
-  return `<div class="hint stall">${ev("heuristica")}<b>Estancado:</b> ${p.sessions} sesiones sin superar tu mejor marca anterior. Opciones: ${deload!=null ? `bajar a ${fmtKg(deload)} (−10 %) y volver a subir, o ` : ""}cambiar a un rango de ${alt} reps unas semanas.</div>`;
+  return `<div class="hint stall">${ev("heuristica")}<b>Estancado:</b> ${p.sessions} sesiones sin superar tu mejor marca anterior. Opciones: ${deload!=null ? `bajar a ${loadTxt(deload, s)} (−10 %) y volver a subir, o ` : ""}cambiar a un rango de ${alt} reps unas semanas.</div>`;
 }
 function slotHtml(s, i){
   const ex = exById(s.exerciseId); const last = ex ? G.lastSession(state.logs, ex.id) : null;
-  const sug = ex ? G.suggestNext(last, s.repMin, s.repMax, G.incrementFor(s.equipment)) : null;
+  const sug = ex ? G.suggestNext(last, s.repMin, s.repMax, G.loadIncrement(s)) : null;
   const hist = ex ? G.exerciseHistory(state.logs, ex.id, 1) : [];
   const prevNote = hist.length ? hist[0].note : "";
   const stall = ex ? G.detectPlateau(state.logs, ex.id, today()) : null;
   const repTxt = s.repMin===s.repMax ? String(s.repMin) : s.repMin + "–" + s.repMax;
   const bw = s.equipment==="corporal";
-  const lastTxt = last ? `Última: ${lastLine(last.sets, s.equipment)} · ${relDay(last.date)}` : "Primera vez: sin registros previos";
+  const lastTxt = last ? `Última: ${lastLine(last.sets, s)} · ${relDay(last.date)}` : "Primera vez: sin registros previos";
   const firstW = (s.sets.find(x => String(x.w).trim()!=="") || {}).w;
   const rows = s.sets.map((x, k) => { const pv = last && last.sets[k];
     return `<div class="set ${x.done?"done":""}">
       <span class="n">${k+1}</span>
-      <span class="prev" aria-label="Serie ${k+1} la última vez">${pv ? setTxt(pv, bw) : "—"}</span>
-      <input class="input" inputmode="decimal" enterkeyhint="next" autocomplete="off" aria-label="Peso serie ${k+1}" placeholder="${pv ? fmt(pv.weight,2) : (bw?"0":"kg")}" value="${esc(x.w)}" data-slot="${i}" data-set="${k}" data-f="w">
+      <span class="prev" aria-label="Serie ${k+1} la última vez">${pv ? (s.perSide ? `${inW(pv.weight, s)}×${pv.reps}` : setTxt(pv, bw)) : "—"}</span>
+      <input class="input" inputmode="decimal" enterkeyhint="next" autocomplete="off" aria-label="Peso serie ${k+1}" placeholder="${pv ? inW(pv.weight, s) : (bw?"0":"kg")}" value="${esc(x.w)}" data-slot="${i}" data-set="${k}" data-f="w">
       <input class="input" inputmode="numeric" enterkeyhint="done" autocomplete="off" aria-label="Repeticiones serie ${k+1}" placeholder="${sug?sug.reps:(pv?pv.reps:repTxt)}" value="${esc(x.r)}" data-slot="${i}" data-set="${k}" data-f="r">
       <button class="check" data-act="done" data-slot="${i}" data-set="${k}" aria-label="${x.done?"Desmarcar":"Marcar"} serie ${k+1}" aria-pressed="${x.done}">${ic("check")}</button></div>`; }).join("");
   return `<section class="ex">
@@ -1311,8 +1426,8 @@ function slotHtml(s, i){
     <div class="ex-info"><span>${esc(lastTxt)}</span>${last ? `<button class="link" data-act="hist" data-slot="${i}">${ic("history","ic-sm")}Historial</button>` : ""}</div>
     ${prevNote ? `<div class="ex-note">${ic("info")}<span>La última vez: ${esc(prevNote)}</span></div>` : ""}
     ${stall ? stallHtml(s, stall) : suggestionHtml(s, sug)}
-    ${s.equipment==="barra" ? `<div class="plates" data-plates="${i}">${platesHtml(firstW, s.barKg)}</div>` : ""}
-    <div class="sets"><div class="set-head"><span></span><span>Antes</span><span>${bw?"Lastre kg":"kg"}</span><span>Reps</span><span></span></div>${rows}</div>
+    ${s.equipment==="barra" ? `<div class="plates" data-plates="${i}">${slotPlates(s, firstW)}</div>` : ""}
+    <div class="sets"><div class="set-head"><span></span><span>Antes</span><span>${bw?"Lastre kg":(s.perSide?"kg × 2":"kg")}</span><span>Reps</span><span></span></div>${rows}</div>
     ${s.note ? `<div class="ex-note" style="margin:0 16px 8px">${ic("edit")}<span>${esc(s.note)}</span></div>` : ""}
     <div class="ex-foot"><button class="btn btn-sm btn-ghost" data-act="rm-set" data-slot="${i}" ${s.sets.length<=1?"disabled":""} aria-label="Quitar serie">${ic("minus","ic-sm")}Serie</button>
       <button class="btn btn-sm btn-ghost" data-act="add-set" data-slot="${i}" aria-label="Añadir serie">${ic("plus","ic-sm")}Serie</button>
@@ -1327,7 +1442,7 @@ function openExerciseHistory(exId){
     <div class="small muted" style="margin:-4px 0 8px">Últimas ${h.length} ${h.length===1?"sesión":"sesiones"}</div>
     <div class="card">${h.map(x => `<div class="hist-row"><div style="display:flex; justify-content:space-between; gap:8px"><b>${esc(cap(relDay(x.date)))}</b>
         <span class="small muted mono">${x.perf ? (x.perf.kind==="e1rm" ? `1RM est. ${fmtKg(Math.round(x.perf.value*10)/10)}` : `${x.perf.value} reps máx.`) : ""}</span></div>
-      <div class="mono small" style="margin-top:4px; line-height:1.7">${x.sets.map((y,k) => `<span style="display:inline-block; margin-right:12px">${k+1}. ${setTxt(y, bw)}</span>`).join("")}</div>
+      <div class="mono small" style="margin-top:4px; line-height:1.7">${x.sets.map((y,k) => `<span style="display:inline-block; margin-right:12px">${k+1}. ${setTxt(y, bw, ex)}</span>`).join("")}</div>
       ${x.note ? `<div class="small muted" style="margin-top:2px">${esc(x.note)}</div>` : ""}</div>`).join("")}</div>
     <p class="note">${ev("heuristica")}1RM estimado con Epley en series de ≤12 reps; es una estimación.</p>`});
 }
@@ -1374,7 +1489,7 @@ RENDER.train = function(){
     ${d.slots.length ? `<div class="field"><label class="label" for="session-note">Nota de la sesión <span class="dim">(opcional)</span></label><input class="input" id="session-note" data-f="session-note" maxlength="${G.SESSION_NOTE_MAX}" autocomplete="off" placeholder="Dormí mal, gimnasio lleno…" value="${esc(d.note||"")}" style="font-size:16px"></div>` : ""}
     ${d.slots.length ? `<button class="btn btn-primary btn-block" data-act="finish">${ic("check","ic-sm")}Terminar y guardar</button>` : ""}
     ${has ? `<button class="btn btn-ghost btn-block" data-act="discard" style="margin-top:8px">Descartar sesión</button>` : ""}
-    <p class="note">${ev("heuristica")}Las sugerencias usan <b>doble progresión</b>: cuando todas las series al mismo peso llegan al máximo del rango, se sube la carga (${fmt(2.5)} kg en barra/máquina/polea, 2 kg en mancuernas); si no, se busca una repetición más.</p>`,
+    <p class="note">${ev("heuristica")}Las sugerencias usan <b>doble progresión</b>: cuando todas las series al mismo peso llegan al máximo del rango, se sube la carga (${fmt(2.5)} kg en barra/máquina/polea, 2 kg en mancuernas; con peso por lado, eso mismo en cada lado); si no, se busca una repetición más.</p>`,
   {
     day(t){ if(t.dataset.id===d.dayId) return; switchDraft(profile, profile.days.find(x => x.id===t.dataset.id)); },
     edit(){ openRoutineEditor(profile.id); },
@@ -1383,7 +1498,7 @@ RENDER.train = function(){
       if(!x.done){
         const w = String(x.w).trim()==="" ? (s.equipment==="corporal" ? 0 : NaN) : G.parseNum(x.w);
         if(isNaN(w) || w < 0){ toast("Escribe el peso de la serie."); const el = $(`[data-slot="${t.dataset.slot}"][data-set="${t.dataset.set}"][data-f="w"]`); if(el) el.focus(); return; }
-        if(String(x.r).trim()===""){ const ex = exById(s.exerciseId); const sug = ex ? G.suggestNext(G.lastSession(state.logs, ex.id), s.repMin, s.repMax, G.incrementFor(s.equipment)) : null; x.r = String(sug ? sug.reps : s.repMax); }
+        if(String(x.r).trim()===""){ const ex = exById(s.exerciseId); const sug = ex ? G.suggestNext(G.lastSession(state.logs, ex.id), s.repMin, s.repMax, G.loadIncrement(s)) : null; x.r = String(sug ? sug.reps : s.repMax); }
         if(!(G.parseNum(x.r) > 0)){ toast("Las repeticiones deben ser un número mayor que 0."); return; }
         x.done = true; startRest(state.settings.restSec);
       } else x.done = false;
@@ -1400,7 +1515,7 @@ RENDER.train = function(){
   },
   (t) => { if(t.dataset.f==="session-note"){ d.note = t.value.slice(0, G.SESSION_NOTE_MAX); saveDraft(); return; }
     if(!t.dataset.slot) return; const s = d.slots[+t.dataset.slot], x = s.sets[+t.dataset.set]; x[t.dataset.f] = t.value; saveDraft();
-    if(t.dataset.f==="w" && s.equipment==="barra"){ const box = $(`[data-plates="${t.dataset.slot}"]`); if(box) box.innerHTML = platesHtml(t.value, s.barKg); } },
+    if(t.dataset.f==="w" && s.equipment==="barra"){ const box = $(`[data-plates="${t.dataset.slot}"]`); if(box) box.innerHTML = slotPlates(s, t.value); } },
   trainChange);
 };
 function trainChange(t){ if(t.dataset.f==="profile"){ const p = profileById(t.value); if(!p) return; switchDraft(p, p.days.length ? suggestedDay(p) : null, () => { state.activeProfileId = p.id; save(); }); } }
@@ -1413,7 +1528,7 @@ function openSwapSheet(i){
   const s = draft.slots[i]; const planned = exById(s.plannedId); const ref = exById(s.exerciseId) || planned;
   const mg = ref ? ref.muscleGroup : null, sub = ref ? ref.subGroup : null;
   const optRow = e => { const last = G.lastSession(state.logs, e.id); const top = last ? Math.max.apply(null, last.sets.map(x => x.weight)) : null;
-    return `<button class="opt" data-act="use" data-id="${e.id}">${exFigure(e, "sm")}<div class="grow"><div style="font-weight:600">${esc(e.name)}</div><div class="xsmall muted">${esc(e.subGroup)} · ${esc(eqLabel(e.equipment))}${last?` · última ${fmtKg(top)}`:""}</div></div>${ic("chevR","ic-sm")}</button>`; };
+    return `<button class="opt" data-act="use" data-id="${e.id}">${exFigure(e, "sm")}<div class="grow"><div style="font-weight:600">${esc(e.name)}</div><div class="xsmall muted">${esc(e.subGroup)} · ${esc(eqLabel(e.equipment))}${last?` · última ${loadTxt(top, e)}`:""}</div></div>${ic("chevR","ic-sm")}</button>`; };
   openSheet({title:"Cambiar ejercicio", render(){
     const same = mg ? state.exercises.filter(e => e.muscleGroup===mg && e.subGroup===sub && e.id!==s.exerciseId) : [];
     const rel = mg ? state.exercises.filter(e => e.muscleGroup===mg && e.subGroup!==sub && e.id!==s.exerciseId) : [];
@@ -1440,7 +1555,9 @@ function finishWorkout(){
     const sets = [];
     s.sets.forEach(x => { const r = G.parseNum(x.r); if(!(r > 0)) return;
       let w = String(x.w).trim()==="" ? (s.equipment==="corporal" ? 0 : NaN) : G.parseNum(x.w);
-      if(isNaN(w) || w < 0){ skipped++; return; } sets.push({weight:G.round2(w), reps:Math.round(r)}); });
+      if(isNaN(w) || w < 0){ skipped++; return; }
+      if(s.perSide) w = G.totalFromSide(w, s); // se guarda el total; el borrador tiene el peso de un lado
+      sets.push({weight:G.round2(w), reps:Math.round(r)}); });
     return {exerciseId:s.exerciseId, exerciseName:s.name, muscleGroup:s.mg, subGroup:s.sub, note:(s.note||"").trim().slice(0, G.ENTRY_NOTE_MAX), sets};
   }).filter(e => e.sets.length).reduce((acc, e) => { // fusiona el mismo ejercicio repetido (p. ej. tras sustituir)
     const prev = acc.find(x => x.exerciseId===e.exerciseId);
@@ -1451,7 +1568,7 @@ function finishWorkout(){
     const prevW = G.maxWeight(state.logs, e.exerciseId), prevE = G.bestE1RM(state.logs, e.exerciseId, null, 12);
     if(prevW===null) return;
     const nowW = Math.max.apply(null, e.sets.map(s => s.weight)); const nowE = Math.max.apply(null, e.sets.filter(s => s.reps<=12).map(s => G.estimate1RM(s.weight, s.reps)).concat([0]));
-    if(nowW > prevW) prs.push(`${e.exerciseName}: ${fmtKg(nowW)} (peso máximo)`);
+    if(nowW > prevW) prs.push(`${e.exerciseName}: ${loadTxt(nowW, exById(e.exerciseId))} (peso máximo)`);
     else if(prevE && nowE > prevE.value + 0.05) prs.push(`${e.exerciseName}: 1RM est. ${fmtKg(Math.round(nowE*10)/10)}`);
   });
   const minutes = Math.max(1, Math.round((Date.now() - d.startedAt)/60000));
@@ -1556,7 +1673,7 @@ function openRoutineEditor(id){
         return `<div class="item-row">${e ? exFigure(e, "sm") : `<span class="dot" style="background:var(--bad)"></span>`}
           <button class="grow" data-act="item-edit" data-d="${di}" data-i="${ii}" style="text-align:left; padding:4px 4px; min-height:44px">
             <div class="small ${e?"":"missing"}" style="font-weight:600; font-size:14.5px">${e?esc(e.name):"Ejercicio no encontrado"}</div>
-            <div class="xsmall muted mono">${it.targetSets} × ${it.repMin===it.repMax?it.repMin:it.repMin+"–"+it.repMax}${it.targetWeight!==""?` · ${fmtKg(it.targetWeight)}`:""}</div></button>
+            <div class="xsmall muted mono">${it.targetSets} × ${it.repMin===it.repMax?it.repMin:it.repMin+"–"+it.repMax}${it.targetWeight!==""?` · ${loadTxt(it.targetWeight, e)}`:""}</div></button>
           <button class="icon-btn" data-act="item-up" data-d="${di}" data-i="${ii}" aria-label="Subir" ${ii===0?"disabled":""}>${ic("up")}</button>
           <button class="icon-btn" data-act="item-down" data-d="${di}" data-i="${ii}" aria-label="Bajar" ${ii===d.items.length-1?"disabled":""}>${ic("down")}</button>
           <button class="icon-btn" data-act="item-del" data-d="${di}" data-i="${ii}" aria-label="Quitar">${ic("x")}</button></div>`; }).join("")}
@@ -1589,14 +1706,14 @@ function openRoutineEditor(id){
   }});
 }
 function openTargetEditor(it, onSave){
-  const ex = exById(it.exerciseId); const v = {sets:it.targetSets, min:it.repMin, max:it.repMax, w:it.targetWeight===""?"":fmt(it.targetWeight,2)};
+  const ex = exById(it.exerciseId); const v = {sets:it.targetSets, min:it.repMin, max:it.repMax, w:it.targetWeight===""?"":inW(it.targetWeight, ex)};
   const stepper = (k, label, lo, hi) => `<div class="field"><label>${label}</label><div class="stepper"><button class="icon-btn" data-act="dec" data-k="${k}" aria-label="Menos">${ic("minus","ic-sm")}</button>
     <input class="input" inputmode="numeric" data-k="${k}" value="${v[k]}" aria-label="${label}"><button class="icon-btn" data-act="inc" data-k="${k}" aria-label="Más">${ic("plus","ic-sm")}</button></div></div>`;
   const LIM = {sets:[1,12], min:[1,50], max:[1,50]};
   const sh = openSheet({title:ex ? ex.name : "Objetivo", render:() => `
     ${stepper("sets", "Series", 1, 12)}
     <div class="grid-2">${stepper("min", "Reps mínimo")}${stepper("max", "Reps máximo")}</div>
-    <div class="field"><label for="tg-w">Peso inicial (kg, opcional)</label><input class="input" id="tg-w" inputmode="decimal" data-k="w" value="${esc(v.w)}" placeholder="Se usará el último registrado"></div>
+    <div class="field"><label for="tg-w">Peso inicial (${ex && ex.perSide ? "kg por lado" : "kg"}, opcional)</label><input class="input" id="tg-w" inputmode="decimal" data-k="w" value="${esc(v.w)}" placeholder="Se usará el último registrado"></div>
     <p class="note">${ev("heuristica")}Con un rango (p. ej. 8–12) la app aplica doble progresión: subes de peso cuando completas todas las series en el máximo. Con series al fallo o cerca, cargas bajas y altas producen hipertrofia similar ${ev("moderada")} <span class="dim">(fuentes en Progreso → Principios)</span>.</p>
     <button class="btn btn-primary btn-block" data-act="ok">Guardar</button>`,
   handlers:{
@@ -1606,7 +1723,8 @@ function openTargetEditor(it, onSave){
     ok(){
       const sets = parseInt(v.sets,10), mn = parseInt(v.min,10), mx = parseInt(v.max,10);
       if(!(sets>=1) || !(mn>=1) || !(mx>=mn)){ toast("Revisa los valores: series ≥ 1 y reps máximo ≥ mínimo."); return; }
-      const w = String(v.w).trim()==="" ? "" : G.parseNum(v.w); if(w!=="" && (isNaN(w) || w<0)){ toast("Peso no válido."); return; }
+      let w = String(v.w).trim()==="" ? "" : G.parseNum(v.w); if(w!=="" && (isNaN(w) || w<0)){ toast("Peso no válido."); return; }
+      if(w!=="" && ex && ex.perSide) w = G.totalFromSide(w, ex);
       it.targetSets = sets; it.repMin = mn; it.repMax = mx; it.targetReps = mx; it.targetWeight = w;
       sh.close(); onSave && onSave();
     }
@@ -1975,7 +2093,7 @@ RENDER.exercises = function(){
       html += `<div class="section"><h2>${g}</h2><span class="dim small">${items.length}</span></div><div class="card flush">` +
         G.SUBGROUPS[g].map(sub => items.filter(e => e.subGroup===sub).map(e => `<button class="row tappable" data-act="edit" data-id="${e.id}" style="width:100%; text-align:left">
           ${exFigure(e, "sm")}<div class="grow"><div class="title" style="font-size:14.5px; white-space:normal">${esc(e.name)}${e.refLift?` <span class="badge accent">Referencia</span>`:""}</div>
-          <div class="sub">${esc(musclesText(e))}</div><div class="sub dim">${esc(eqLabel(e.equipment))}${e.currentWeight!==""?` · ${fmtKg(e.currentWeight)}`:""}</div></div><span class="chev">${ic("chevR","ic-sm")}</span></button>`).join("")).join("") + `</div>`;
+          <div class="sub">${esc(musclesText(e))}</div><div class="sub dim">${esc(eqLabel(e.equipment))}${e.currentWeight!==""?` · ${loadTxt(e.currentWeight, e)}`:""}</div></div><span class="chev">${ic("chevR","ic-sm")}</span></button>`).join("")).join("") + `</div>`;
     });
     return html || `<div class="chart-empty">Sin resultados.</div>`; };
   mount(`<div class="search">${ic("search")}<input class="input" type="search" data-f="q" placeholder="Buscar ejercicio" value="${esc(exQuery)}" autocomplete="off"></div>
@@ -1988,8 +2106,10 @@ RENDER.exercises = function(){
 function openExerciseForm(id, onSaved, presetMg){
   const orig = id ? exById(id) : null;
   const mg0 = orig ? orig.muscleGroup : (presetMg || G.MAJOR_GROUPS[0]);
-  const v = orig ? {name:orig.name, mg:orig.muscleGroup, sub:orig.subGroup, eq:orig.equipment, bar:orig.barKg==null?"20":fmt(orig.barKg,2), w:orig.currentWeight===""?"":fmt(orig.currentWeight,2), notes:orig.notes||"", sec:(orig.secondary||[]).slice()}
-    : {name:"", mg:mg0, sub:G.SUBGROUPS[mg0][0], eq:"mancuerna", bar:"20", w:"", notes:"", sec:[]};
+  const v = orig ? {name:orig.name, mg:orig.muscleGroup, sub:orig.subGroup, eq:orig.equipment, bar:orig.barKg==null?"20":fmt(orig.barKg,2), ps:!!orig.perSide, w:orig.currentWeight===""?"":inW(orig.currentWeight, orig), notes:orig.notes||"", sec:(orig.secondary||[]).slice()}
+    : {name:"", mg:mg0, sub:G.SUBGROUPS[mg0][0], eq:"mancuerna", bar:"20", ps:false, w:"", notes:"", sec:[]};
+  /* El ejercicio tal como está en el formulario: el peso por lado depende del material y la barra. */
+  const formEx = () => ({equipment:v.eq, barKg:G.parseNum(v.bar), perSide:v.ps && v.eq!=="corporal"});
   const preview = () => ({muscleGroup:v.mg, subGroup:v.sub, secondary:v.sec});
   const nLogs = orig ? state.logs.filter(l => l.entries.some(e => e.exerciseId===orig.id)).length : 0;
   const best = orig ? G.bestE1RM(state.logs, orig.id, null, 12) : null;
@@ -2003,7 +2123,9 @@ function openExerciseForm(id, onSaved, presetMg){
     <div class="field"><label>Músculos secundarios</label><div style="display:flex; flex-wrap:wrap; gap:6px">${Object.keys(G.REGIONS).filter(r => !G.primaryRegions(preview()).includes(r)).map(r => `<button class="chip region-chip" data-act="sec" data-r="${r}" aria-pressed="${v.sec.includes(r)}" style="min-height:34px; font-size:13px; padding:0 11px">${esc(G.REGIONS[r].label)}</button>`).join("")}</div></div>
     <div class="grid-2"><div class="field"><label>Material</label><select class="input" data-k="eq">${G.EQUIPMENT.map(e => `<option value="${e.id}" ${e.id===v.eq?"selected":""}>${e.label}</option>`).join("")}</select></div>
       ${v.eq==="barra" ? `<div class="field"><label>Peso de la barra (kg)</label><input class="input mono" inputmode="decimal" data-k="bar" value="${esc(v.bar)}"></div>` : `<div></div>`}</div>
-    <div class="field"><label>Peso de trabajo actual (kg)</label><input class="input mono" inputmode="decimal" data-k="w" value="${esc(v.w)}" placeholder="Se actualiza al guardar cada sesión"></div>
+    ${v.eq!=="corporal" ? `<div class="field"><label>Cómo escribes el peso</label><div class="seg"><button data-act="ps" data-v="0" aria-pressed="${!v.ps}">Total</button><button data-act="ps" data-v="1" aria-pressed="${v.ps}">Por lado (× 2)</button></div>
+      <p class="note" style="margin:6px 0 0">${v.ps ? `Escribes y ves el peso de un lado: «20 kg × 2».${v.eq==="barra" ? " Para el total, la app suma la barra." : ""}` : "Escribes y ves el peso total."}</p></div>` : ""}
+    <div class="field"><label>Peso de trabajo actual (${formEx().perSide ? "kg por lado" : "kg"})</label><input class="input mono" inputmode="decimal" data-k="w" value="${esc(v.w)}" placeholder="Se actualiza al guardar cada sesión"></div>
     <div class="field"><label>Notas</label><textarea class="input" data-k="notes" rows="2" placeholder="Ajuste del asiento, agarre…">${esc(v.notes)}</textarea></div>
     ${orig ? `<div class="kv"><span>Sesiones registradas</span><span>${nLogs}</span></div>${best?`<div class="kv"><span>Mejor 1RM estimado</span><span>${fmtKg(Math.round(best.value*10)/10)}</span></div>`:""}${orig.refLift?`<p class="note">Ejercicio de referencia para la fuerza relativa de ${esc(orig.muscleGroup)}.</p>`:""}<div style="height:10px"></div>` : ""}
     <button class="btn btn-primary btn-block" data-act="save">Guardar</button>
@@ -2011,14 +2133,19 @@ function openExerciseForm(id, onSaved, presetMg){
   handlers:{
     __input(t){ if(t.dataset.k && t.tagName!=="SELECT") v[t.dataset.k] = t.value; },
     __change(t){ const k = t.dataset.k; if(!k) return; v[k] = t.value; if(k==="mg") v.sub = G.SUBGROUPS[v.mg][0]; if(k==="mg" || k==="sub" || k==="eq") sh.refresh(); },
+    ps(t){ const on = t.dataset.v==="1"; if(on===v.ps) return;
+      // El peso escrito pasa al otro formato (60 kg total ⇄ 20 kg × 2 con barra de 20).
+      const n = G.parseNum(v.w); const total = isNaN(n) ? null : (formEx().perSide ? G.totalFromSide(n, formEx()) : n);
+      v.ps = on; if(total!==null) v.w = inW(total, formEx()); sh.refresh(); },
     sec(t){ const r = t.dataset.r; v.sec = v.sec.includes(r) ? v.sec.filter(x => x!==r) : v.sec.concat([r]); sh.refresh(); },
     save(){
       const name = v.name.trim(); if(!name){ toast("Ponle un nombre."); return; }
       if(state.exercises.some(e => G.slug(e.name)===G.slug(name) && (!orig || e.id!==orig.id))){ toast("Ya existe un ejercicio con ese nombre."); return; }
-      const w = String(v.w).trim()==="" ? "" : G.parseNum(v.w); if(w!=="" && (isNaN(w) || w<0)){ toast("Peso no válido."); return; }
+      let w = String(v.w).trim()==="" ? "" : G.parseNum(v.w); if(w!=="" && (isNaN(w) || w<0)){ toast("Peso no válido."); return; }
       const bar = G.parseNum(v.bar); if(v.eq==="barra" && !(bar>=0)){ toast("Peso de barra no válido."); return; }
+      const perSide = formEx().perSide; if(w!=="" && perSide) w = G.totalFromSide(w, formEx());
       const e = orig || {id:G.uid(), refLift:null};
-      Object.assign(e, {name, muscleGroup:v.mg, subGroup:v.sub, secondary:v.sec.filter(r => !G.primaryRegions(preview()).includes(r)), equipment:v.eq, barKg:v.eq==="barra"?bar:null, currentWeight:w, notes:v.notes.trim()});
+      Object.assign(e, {name, muscleGroup:v.mg, subGroup:v.sub, secondary:v.sec.filter(r => !G.primaryRegions(preview()).includes(r)), equipment:v.eq, barKg:v.eq==="barra"?bar:null, perSide, currentWeight:w, notes:v.notes.trim()});
       if(!orig) state.exercises.push(e); save(); sh.close(); onSaved && onSaved(e);
     },
     async del(){
@@ -2067,7 +2194,7 @@ function openLogDetail(id){
     ${l.note ? `<div class="ex-note" style="margin:0 0 12px">${ic("edit")}<span>${esc(l.note)}</span></div>` : ""}
     <div class="stats"><div class="stat"><div class="l">Series</div><div class="v">${s.sets}</div></div><div class="stat"><div class="l">Tonelaje</div><div class="v">${fmt(Math.round(s.ton),0)}<small> kg</small></div></div></div>
     ${l.entries.map(e => `<div class="card" style="padding:10px 12px; display:flex; gap:12px; align-items:flex-start">${exFigure(exById(e.exerciseId) || {muscleGroup:e.muscleGroup, subGroup:e.subGroup}, "sm")}<div style="flex:1; min-width:0"><div style="font-weight:650">${esc(e.exerciseName)}</div><div class="xsmall muted">${esc(e.muscleGroup)} · ${esc(e.subGroup||"")}</div>
-      <div class="mono small" style="margin-top:6px; line-height:1.7">${e.sets.map((x,i) => `<span style="display:inline-block; margin-right:12px">${i+1}. ${fmt(x.weight,2)}×${x.reps}</span>`).join("")}</div>${e.note ? `<div class="small muted" style="margin-top:4px">${esc(e.note)}</div>` : ""}</div></div>`).join("")}
+      <div class="mono small" style="margin-top:6px; line-height:1.7">${e.sets.map((x,i) => `<span style="display:inline-block; margin-right:12px">${i+1}. ${setTxt(x, false, exById(e.exerciseId))}</span>`).join("")}</div>${e.note ? `<div class="small muted" style="margin-top:4px">${esc(e.note)}</div>` : ""}</div></div>`).join("")}
     <button class="btn btn-danger btn-block" data-act="del" style="margin-top:6px">${ic("trash","ic-sm")}Eliminar sesión</button>`,
   handlers:{ async del(t, e, sh){ if(!(await confirmDialog("No se puede deshacer.", {title:"¿Eliminar esta sesión?", danger:true, okLabel:"Eliminar"}))) return; state.logs = state.logs.filter(x => x.id!==id); save(); sh.close(); rerender(); } }});
 }
