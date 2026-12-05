@@ -7,7 +7,7 @@
    - Iconos y manifest: primero la copia guardada (no cambian).
    Si cambias index.html, sube VERSION: así se renuevan los archivos guardados. */
 const PREFIX = "gymtrack-";
-const VERSION = PREFIX + "v2";
+const VERSION = PREFIX + "v3";
 const ASSETS = [
   "./",
   "./index.html",

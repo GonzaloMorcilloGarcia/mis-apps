@@ -329,7 +329,10 @@ textarea.input{min-height:72px; resize:vertical;}
 const MAJOR_GROUPS = ["Pecho","Espalda","Trapecio","Hombros","Piernas","Pantorrillas","Bíceps","Tríceps","Antebrazo","Core"];
 const SUBGROUPS = {
   "Pecho":["Superior","Medio","Inferior"],
-  "Espalda":["Dorsal ancho","Romboides","Lumbar"],
+  /* Espalda: subgrupos de la lista del usuario («Pesos Gimnasio»), más «Lumbar» para los ejercicios
+     genéricos de zona lumbar (peso muerto convencional, hiperextensiones…). Esquema 9. */
+  "Espalda":["Dorsal (Anchura)","Dorsal (Estiramiento)","Dorsal / Espalda Alta","Dorsal y Espalda Alta","Dorsal Bajo y Espalda Alta",
+    "Dorsal Medio y Bajo","Espalda Alta","Espalda Alta (Grosor)","Espalda Alta (Grosor) y Espalda Baja","Lumbar"],
   "Trapecio":["Superior","Medio","Inferior"],
   "Hombros":["Anterior","Lateral","Posterior"],
   "Piernas":["Cuádriceps","Femoral","Glúteos","Aductores","Abductores"],
@@ -392,13 +395,19 @@ const REGIONS = {
 };
 const SUB_REGIONS = {
   "Pecho":{"*":["pecho"]},
-  "Espalda":{"Dorsal ancho":["lats"], "Romboides":["lats","trap"], "Lumbar":["lower_back"]},
+  "Espalda":{"Dorsal (Anchura)":["lats"], "Dorsal (Estiramiento)":["lats"], "Dorsal / Espalda Alta":["lats","trap"],
+    "Dorsal y Espalda Alta":["lats","trap"], "Dorsal Bajo y Espalda Alta":["lats","trap"], "Dorsal Medio y Bajo":["lats"],
+    "Espalda Alta":["trap","lats"], "Espalda Alta (Grosor)":["trap","lats"], "Espalda Alta (Grosor) y Espalda Baja":["trap","lats","lower_back"],
+    "Lumbar":["lower_back"]},
   "Trapecio":{"*":["trap"]},
   "Hombros":{"Anterior":["delt_f"], "Lateral":["delt_f","delt_b"], "Posterior":["delt_b"]},
   "Piernas":{"Cuádriceps":["quads"], "Femoral":["hams"], "Glúteos":["glutes"], "Aductores":["quads"], "Abductores":["glutes"]},
   "Pantorrillas":{"*":["calves"]}, "Bíceps":{"*":["biceps"]}, "Tríceps":{"*":["triceps"]}, "Antebrazo":{"*":["forearm"]},
   "Core":{"Recto abdominal":["abs"], "Oblicuos":["obliques"], "Transverso":["abs","obliques"]}
 };
+/* Subgrupos antiguos (esquema ≤ 8) → nuevos. Se aplica a ejercicios y sesiones al cargar o importar. */
+const LEGACY_SUBGROUPS = {"Espalda":{"Dorsal ancho":"Dorsal (Anchura)", "Romboides":"Espalda Alta (Grosor)"}};
+function renameSub(mg, sub){ const m = LEGACY_SUBGROUPS[mg]; return m && Object.prototype.hasOwnProperty.call(m, sub) ? m[sub] : sub; }
 function primaryRegions(ex){
   const m = SUB_REGIONS[ex && ex.muscleGroup]; if(!m) return [];
   return (m[ex.subGroup] || m["*"] || []).slice();
@@ -671,10 +680,10 @@ const SEED_EXERCISES = [
   ["Cruce de poleas a la altura del pecho","Pecho","Medio",null,"polea"],["Press declinado con barra","Pecho","Inferior",null,"barra"],
   ["Fondos en paralelas (torso inclinado)","Pecho","Inferior",null,"corporal"],["Cruce de poleas de arriba a abajo","Pecho","Inferior",null,"polea"],
   ["Pullover con mancuerna","Pecho","Inferior",null,"mancuerna"],
-  ["Dominadas agarre ancho","Espalda","Dorsal ancho",null,"corporal"],["Jalón al pecho agarre ancho","Espalda","Dorsal ancho",null,"polea"],
-  ["Remo en polea baja agarre ancho","Espalda","Dorsal ancho",null,"polea"],["Pullover en polea alta","Espalda","Dorsal ancho",null,"polea"],
-  ["Remo con barra","Espalda","Romboides",null,"barra"],["Remo con mancuerna a una mano","Espalda","Romboides",null,"mancuerna"],
-  ["Remo en máquina agarre neutro","Espalda","Romboides",null,"maquina"],["Peso muerto convencional","Espalda","Lumbar","back","barra"],
+  ["Dominadas agarre ancho","Espalda","Dorsal (Anchura)",null,"corporal"],["Jalón al pecho agarre ancho","Espalda","Dorsal (Anchura)",null,"polea"],
+  ["Remo en polea baja agarre ancho","Espalda","Dorsal (Anchura)",null,"polea"],["Pullover en polea alta","Espalda","Dorsal (Estiramiento)",null,"polea"],
+  ["Remo con barra","Espalda","Espalda Alta (Grosor)",null,"barra"],["Remo con mancuerna a una mano","Espalda","Espalda Alta (Grosor)",null,"mancuerna"],
+  ["Remo en máquina agarre neutro","Espalda","Espalda Alta (Grosor)",null,"maquina"],["Peso muerto convencional","Espalda","Lumbar","back","barra"],
   ["Peso muerto rumano","Espalda","Lumbar",null,"barra"],["Hiperextensiones (banco lumbar)","Espalda","Lumbar",null,"corporal"],
   ["Buenos días (good mornings)","Espalda","Lumbar",null,"barra"],
   ["Encogimientos con barra","Trapecio","Superior",null,"barra"],["Encogimientos con mancuernas","Trapecio","Superior",null,"mancuerna"],
@@ -774,21 +783,21 @@ const GYM_EXERCISES = [
   ["Extensiones Cabeza Trenzadas","Tríceps","Cabeza larga","polea",15,false,[]],
   ["Extensiones en Polea con Barra Z","Tríceps","Cabeza lateral","polea",50,false,[]],
   ["Extensiones Inversas en Polea Z","Tríceps","Cabeza medial","polea",40,false,["forearm"]],
-  ["Jalón al Pecho","Espalda","Dorsal ancho","polea",60,false,["biceps","delt_b"]],
-  ["Hammer Jalón al Pecho Discos","Espalda","Dorsal ancho","maquina",27.5,true,["biceps","delt_b"]],
-  ["Jalón Tras Nuca","Espalda","Dorsal ancho","polea",40,false,["trap","biceps","delt_b"]],
-  ["Hammer High Row (Asiento Rojo)","Espalda","Romboides","maquina",35,true,["lats","trap","biceps","delt_b"]],
-  ["Hammer de «Agarre Prono»","Espalda","Dorsal ancho","maquina",30,true,["trap","biceps"]],
-  ["Dominadas","Espalda","Dorsal ancho","corporal",null,false,["biceps","forearm","delt_b"],"En tu lista: «Reps: 2»."],
-  ["Remo en T (apoyo de pecho)","Espalda","Romboides","maquina",45,false,["lats","trap","biceps","delt_b"],"En tu lista: 45 / 35 kg."],
-  ["Máquina de Remo en Punta (sin apoyo de pecho)","Espalda","Romboides","maquina",25,true,["lats","lower_back","biceps"]],
-  ["Máquina de Remo con apoyo de pecho","Espalda","Romboides","maquina",20,true,["lats","biceps","delt_b"],"Parecido al remo en T, pero guiado y con agarre distinto."],
-  ["Remo Gironda (agarre cerrado supino)","Espalda","Dorsal ancho","polea",60,false,["trap","biceps"]],
-  ["Remo Gironda (agarre cerrado neutro)","Espalda","Dorsal ancho","polea",50,false,["trap","biceps"]],
-  ["Remo Gironda (barra altura de los hombros)","Espalda","Romboides","polea",40,false,["lats","delt_b","biceps"]],
-  ["Máquina de Remo Bajo (Low Row)","Espalda","Dorsal ancho","maquina",57.5,true,["trap","biceps"]],
-  ["Pullover en Polea","Espalda","Dorsal ancho","polea",30,false,["triceps"]],
-  ["Pullover con Mancuerna","Espalda","Dorsal ancho","mancuerna",22.5,false,["pecho","triceps"]],
+  ["Jalón al Pecho","Espalda","Dorsal (Anchura)","polea",60,false,["biceps","delt_b"]],
+  ["Hammer Jalón al Pecho Discos","Espalda","Dorsal (Anchura)","maquina",27.5,true,["biceps","delt_b"]],
+  ["Jalón Tras Nuca","Espalda","Dorsal / Espalda Alta","polea",40,false,["trap","biceps","delt_b"]],
+  ["Hammer High Row (Asiento Rojo)","Espalda","Espalda Alta","maquina",35,true,["lats","trap","biceps","delt_b"]],
+  ["Hammer de «Agarre Prono»","Espalda","Dorsal / Espalda Alta","maquina",30,true,["trap","biceps"]],
+  ["Dominadas","Espalda","Dorsal (Anchura)","corporal",null,false,["biceps","forearm","delt_b"],"En tu lista: «Reps: 2»."],
+  ["Remo en T (apoyo de pecho)","Espalda","Espalda Alta (Grosor)","maquina",45,false,["lats","trap","biceps","delt_b"],"En tu lista: 45 / 35 kg."],
+  ["Máquina de Remo en Punta (sin apoyo de pecho)","Espalda","Espalda Alta (Grosor) y Espalda Baja","maquina",25,true,["biceps","delt_b"]],
+  ["Máquina de Remo con apoyo de pecho","Espalda","Espalda Alta (Grosor)","maquina",20,true,["lats","biceps","delt_b"],"Parecido al remo en T, pero guiado y con agarre distinto."],
+  ["Remo Gironda (agarre cerrado supino)","Espalda","Dorsal Bajo y Espalda Alta","polea",60,false,["trap","biceps"]],
+  ["Remo Gironda (agarre cerrado neutro)","Espalda","Dorsal y Espalda Alta","polea",50,false,["trap","biceps"]],
+  ["Remo Gironda (barra altura de los hombros)","Espalda","Espalda Alta","polea",40,false,["lats","delt_b","biceps"]],
+  ["Máquina de Remo Bajo (Low Row)","Espalda","Dorsal Medio y Bajo","maquina",57.5,true,["trap","biceps"]],
+  ["Pullover en Polea","Espalda","Dorsal (Estiramiento)","polea",30,false,["triceps"]],
+  ["Pullover con Mancuerna","Espalda","Dorsal (Estiramiento)","mancuerna",22.5,false,["pecho","triceps"]],
   ["Predicador en Máquina","Bíceps","Cabeza corta","maquina",7.5,false,["forearm"]],
   ["Curl Bayesian con Polea a la Altura de la Cintura","Bíceps","Cabeza larga","polea",10,false,["forearm"]],
   ["Curl Martillo con Mancuerna","Bíceps","Braquial","mancuerna",12.5,true,["forearm"]],
@@ -838,7 +847,7 @@ function guessEquipment(name){
 }
 
 /* ---------------- Estado y migraciones ---------------- */
-const SCHEMA_VERSION = 8;
+const SCHEMA_VERSION = 9;
 /* La clave se mantiene desde el esquema 5: v5→v6 solo añade campos. La versión real va en state.schemaVersion. */
 const STORAGE_KEY = "gymtrack_state_v5";
 const LEGACY_KEYS = {v4:"gymtrack_state_v4", v3:"gymtrack_state_v3", v2:"gymtrack_state_v2"};
@@ -902,7 +911,8 @@ function normalize(raw){
   ["exercises","profiles","logs","bodyweightLog","foodNotes","foods","foodLogs","sleepLogs","supplements"].forEach(k => { if(!Array.isArray(st[k])) st[k] = []; });
   st.exercises = st.exercises.filter(e => e && typeof e.name==="string" && e.name.trim()).map(e => {
     const mg = MAJOR_GROUPS.includes(e.muscleGroup) ? e.muscleGroup : "Core";
-    const sub = SUBGROUPS[mg].includes(e.subGroup) ? e.subGroup : SUBGROUPS[mg][0];
+    const sub0 = renameSub(mg, e.subGroup);
+    const sub = SUBGROUPS[mg].includes(sub0) ? sub0 : SUBGROUPS[mg][0];
     const equipment = EQUIPMENT.some(x => x.id===e.equipment) ? e.equipment : guessEquipment(e.name);
     const secondary = Array.isArray(e.secondary) ? e.secondary.filter(r => REGIONS[r]) : (SEED_SECONDARY_BY_SLUG.get(slug(e.name)) || []).slice();
     return Object.assign({}, e, {id:sid(e.id)||uid(), name:safeText(e.name, 120), muscleGroup:mg, subGroup:sub, equipment, secondary,
@@ -912,6 +922,12 @@ function normalize(raw){
   });
   /* Esquema ≤ 7 → 8: añade los ejercicios del gimnasio que aún no existan (por id o nombre).
      Una sola vez: si luego borras alguno, no vuelve a aparecer. */
+  /* Esquema ≤ 8 → 9: los ejercicios semilla de espalda pasan a los subgrupos de la lista del usuario.
+     (En el esquema 8 estaban en «Dorsal ancho»/«Romboides», que renameSub traduce solo de forma
+     aproximada.) Sus sesiones guardadas se corrigen más abajo para que el volumen cuadre. */
+  const backSeedSub = num(raw.schemaVersion, 0) >= 9 ? null
+    : new Map(seedExercises().filter(e => e.muscleGroup==="Espalda").map(e => [e.id, e.subGroup]));
+  if(backSeedSub) for(const e of st.exercises) if(e.muscleGroup==="Espalda" && backSeedSub.has(e.id)) e.subGroup = backSeedSub.get(e.id);
   if(!(num(raw.schemaVersion, 0) >= 8)){
     const ids = new Set(st.exercises.map(e => e.id)), names = new Set(st.exercises.map(e => slug(e.name)));
     for(const g of gymSeedExercises()) if(!ids.has(g.id) && !names.has(slug(g.name))) st.exercises.push(g);
@@ -931,9 +947,10 @@ function normalize(raw){
     profileId:sid(l.profileId), dayId:sid(l.dayId), profileName:safeText(l.profileName, 80), dayName:safeText(l.dayName, 80),
     durationMin:l.durationMin==null ? l.durationMin : num(l.durationMin, null),
     entries:l.entries.filter(e => e && typeof e==="object").map(e => Object.assign({}, e, {exerciseId:sid(e.exerciseId), exerciseName:safeText(e.exerciseName, 120),
-      muscleGroup:safeLabel(e.muscleGroup, 40), subGroup:safeLabel(e.subGroup, 40),
+      muscleGroup:safeLabel(e.muscleGroup, 40), subGroup:safeLabel(renameSub(e.muscleGroup, e.subGroup), 40),
       note:cleanNote(e.note, ENTRY_NOTE_MAX), sets:(Array.isArray(e.sets)?e.sets:[]).filter(s => s && typeof s==="object").map(s => ({weight:num(s.weight, 0), reps:num(s.reps, 0)})).filter(s => s.reps > 0)}))
   }));
+  if(backSeedSub) for(const l of st.logs) for(const e of l.entries) if(e.muscleGroup==="Espalda" && backSeedSub.has(e.exerciseId)) e.subGroup = backSeedSub.get(e.exerciseId);
   st.bodyweightLog = st.bodyweightLog.filter(b => b && isISODate(b.date) && num(b.kg,0) > 0).map(b => ({id:sid(b.id)||uid(), date:b.date, kg:num(b.kg,0)}));
   // foodLogs/foods (esquema ≤5) se conservan tal cual: ya no se muestran, pero no se borran.
   const seen = new Set();
@@ -1005,7 +1022,7 @@ function summarize(st){
 }
 
 root.GTCore = {
-  MAJOR_GROUPS, SUBGROUPS, MG_COLOR, EQUIPMENT, STRENGTH_STANDARDS, RANK_NAMES, RANK_COLORS, VOLUME_RANGE, E1RM_MAX_REPS, STRENGTH_WINDOW_DAYS,
+  MAJOR_GROUPS, SUBGROUPS, LEGACY_SUBGROUPS, renameSub, MG_COLOR, EQUIPMENT, STRENGTH_STANDARDS, RANK_NAMES, RANK_COLORS, VOLUME_RANGE, E1RM_MAX_REPS, STRENGTH_WINDOW_DAYS,
   GOALS, SLEEP_TARGET, NOTE_MAX, REGIONS, SUB_REGIONS, PLATES, SCHEMA_VERSION, STORAGE_KEY, LEGACY_KEYS,
   slug, uid, round, round2, parseNum, clone,
   pad2, toISODate, todayISO, isISODate, parseISODate, addDaysISO, diffDaysISO, mondayISO, addMonths, timeToMin, sleepHours,
@@ -1022,7 +1039,7 @@ root.GTCore = {
 (function(){
 "use strict";
 const G = window.GTCore;
-const APP_VERSION = "2.5.0";
+const APP_VERSION = "2.6.0";
 const DRAFT_KEY = "gymtrack_draft_v1";
 const REST_KEY = "gymtrack_rest_v1";
 
@@ -2091,9 +2108,10 @@ RENDER.exercises = function(){
     G.MAJOR_GROUPS.filter(g => !exMg || g===exMg).forEach(g => {
       const items = state.exercises.filter(e => e.muscleGroup===g && (!nq || G.slug(e.name).includes(nq) || G.slug(e.subGroup).includes(nq))); if(!items.length) return;
       html += `<div class="section"><h2>${g}</h2><span class="dim small">${items.length}</span></div><div class="card flush">` +
-        G.SUBGROUPS[g].map(sub => items.filter(e => e.subGroup===sub).map(e => `<button class="row tappable" data-act="edit" data-id="${e.id}" style="width:100%; text-align:left">
+        G.SUBGROUPS[g].map(sub => { const inSub = items.filter(e => e.subGroup===sub); if(!inSub.length) return "";
+          return `<div class="label" style="padding:12px 16px 2px; margin:0">${esc(sub)}</div>` + inSub.map(e => `<button class="row tappable" data-act="edit" data-id="${e.id}" style="width:100%; text-align:left">
           ${exFigure(e, "sm")}<div class="grow"><div class="title" style="font-size:14.5px; white-space:normal">${esc(e.name)}${e.refLift?` <span class="badge accent">Referencia</span>`:""}</div>
-          <div class="sub">${esc(musclesText(e))}</div><div class="sub dim">${esc(eqLabel(e.equipment))}${e.currentWeight!==""?` · ${loadTxt(e.currentWeight, e)}`:""}</div></div><span class="chev">${ic("chevR","ic-sm")}</span></button>`).join("")).join("") + `</div>`;
+          <div class="sub">${esc(musclesText(e))}</div><div class="sub dim">${esc(eqLabel(e.equipment))}${e.currentWeight!==""?` · ${loadTxt(e.currentWeight, e)}`:""}</div></div><span class="chev">${ic("chevR","ic-sm")}</span></button>`).join(""); }).join("") + `</div>`;
     });
     return html || `<div class="chart-empty">Sin resultados.</div>`; };
   mount(`<div class="search">${ic("search")}<input class="input" type="search" data-f="q" placeholder="Buscar ejercicio" value="${esc(exQuery)}" autocomplete="off"></div>
